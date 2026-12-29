@@ -37,6 +37,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["src", "src.*"]
 
+[tool.setuptools.package-data]
+"src.gp_backend" = ["*.mjs", "package.json", "package-lock.json"]
+
 [tool.black]
 line-length = 88
 target-version = ["py311"]

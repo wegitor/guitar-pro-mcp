@@ -2,7 +2,8 @@
 
 A Message Control Protocol (MCP) server for manipulating Guitar Pro files. This server provides a set of tools for opening, modifying, and saving Guitar Pro files through a standardized interface.
 
-> **Note**: Currently, only Guitar Pro 5 (.gp5) format has been tested. Support for other formats (.gp3, .gp4) may be limited or untested.
+Guitar Pro 5 (`.gp5`) uses PyGuitarPro. Install the optional alphaTab backend to
+open Guitar Pro 7/8 (`.gp`) scores and write `.gp` files compatible with Guitar Pro 8.
 
 ## Features
 
@@ -21,6 +22,40 @@ A Message Control Protocol (MCP) server for manipulating Guitar Pro files. This 
 - MCP server framework
 - MIDI support (mido library)
 - uv (recommended for package management)
+
+### Enable Guitar Pro 7/8 files
+
+Install Node.js 20 or later and run this command from the repository root:
+
+```bash
+npm ci --ignore-scripts --prefix src/gp_backend
+```
+
+The Python wheel includes the backend scripts and npm lockfile. For a wheel
+installation, run `python -c "from src.gp_backend.bridge import BACKEND; print(BACKEND)"`
+to locate the backend directory, then run the same npm command with that
+directory as the prefix. If the installation directory is read-only, copy its
+`package.json` and `package-lock.json` to a writable directory, run `npm ci
+--ignore-scripts` there, and set `GUITAR_PRO_MCP_GP_NODE_DIR` to that directory
+in the MCP server's environment.
+
+Use `load_guitar_pro` to open an existing `.gp`, or pass `score_format="gp"`
+to `create_new_gp_song` to start a new one. For multi-staff or layered parts,
+`add_gp_note`, `add_chord`, and `get_chord` accept a zero-based `staff_index`,
+and `.gp` supports up to four voices per staff. Available edits include track
+properties, notes, chord diagrams, time and key signatures, tempo, lyrics,
+repeat groups, sections and navigation markers.
+
+Saving an unchanged `.gp` to another path copies its original bytes.
+Edited scores are exported as GP7-compatible `.gp` files. Save to a new path
+to keep the original, and check the warnings returned by `save_guitar_pro`.
+Replacing the source of an edited `.gp`, or exporting an edited `.gp` with
+detected backing audio or audio sync points, requires `allow_lossy=true`.
+Check application-specific settings such as sounds, layout, and audio sync in
+Guitar Pro after reopening the edited copy. The GP5 page setup fields,
+section colors and some detailed chord properties are specific to the GP5
+tools. JSON export and import preserve the notation interchange model,
+including staff and voice assignments. Use `.gp` for project assets.
 
 ## Installation
 
@@ -103,11 +138,11 @@ python src/run_mcp_server.py
 
 ### File Operations
 - `load_guitar_pro`: Load a Guitar Pro file
-  - Parameters: `file_path` (path to the .gp5 file)
+  - Parameters: `file_path` (path to a `.gp5` or `.gp` file)
   - Returns: Success/error message
   
 - `save_guitar_pro`: Save the current song to a Guitar Pro file
-  - Parameters: `file_path` (path to save the file)
+  - Parameters: `file_path` and optional `allow_lossy` (default: `false`)
   - Returns: Success/error message
 
 ### Song Information

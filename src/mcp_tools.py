@@ -8,17 +8,23 @@ def setup_mcp_tools(mcp: MCPServer, controller) -> None:
     def load_guitar_pro(ctx: Context, file_path: str) -> Dict[str, Any]:
         """Load a Guitar Pro file."""
         try:
-            controller.load_file(file_path)
-            return {"status": "success", "message": f"Loaded Guitar Pro file: {file_path}"}
+            warnings = controller.load_file(file_path)
+            return {
+                "status": "success", "message": f"Loaded Guitar Pro file: {file_path}",
+                **({"warnings": warnings} if warnings else {}),
+            }
         except Exception as e:
             return {"status": "error", "message": f"Error loading Guitar Pro file: {str(e)}"}
 
     @mcp.tool("save_guitar_pro")
-    def save_guitar_pro(ctx: Context, file_path: str) -> Dict[str, Any]:
+    def save_guitar_pro(ctx: Context, file_path: str, allow_lossy: bool = False) -> Dict[str, Any]:
         """Save the current song to a Guitar Pro file."""
         try:
-            controller.save_file(file_path)
-            return {"status": "success", "message": f"Saved Guitar Pro file: {file_path}"}
+            warnings = controller.save_file(file_path, allow_lossy)
+            return {
+                "status": "success", "message": f"Saved Guitar Pro file: {file_path}",
+                **({"warnings": warnings} if warnings else {}),
+            }
         except Exception as e:
             return {"status": "error", "message": f"Error saving Guitar Pro file: {str(e)}"}
 
@@ -50,10 +56,11 @@ def setup_mcp_tools(mcp: MCPServer, controller) -> None:
             return {"status": "error", "message": f"Error getting track notes: {str(e)}"}
 
     @mcp.tool("create_new_gp_song")
-    def create_new_gp_song(ctx: Context, title: str = "New Song", artist: str = "") -> Dict[str, Any]:
+    def create_new_gp_song(ctx: Context, title: str = "New Song", artist: str = "",
+                           score_format: str = "gp5") -> Dict[str, Any]:
         """Create a new Guitar Pro song."""
         try:
-            if controller.create_new_song(title, artist):
+            if controller.create_new_song(title, artist, score_format):
                 return {"status": "success", "message": f"Created new song: {title}"}
             return {"status": "error", "message": "Failed to create new song"}
         except Exception as e:
@@ -79,10 +86,14 @@ def setup_mcp_tools(mcp: MCPServer, controller) -> None:
 
     @mcp.tool("add_gp_note")
     def add_gp_note(ctx: Context, track_index: int, measure_index: int, string: int, fret: int, 
-                 duration: int = 4, voice_index: int = 0, beat_index: int = 0) -> Dict[str, Any]:
+                 duration: int = 4, voice_index: int = 0, beat_index: int = 0,
+                 staff_index: int = 0) -> Dict[str, Any]:
         """Add a note to a specific track, measure, and string."""
         try:
-            if controller.add_note(track_index, measure_index, string, fret, duration, voice_index, beat_index):
+            args = (track_index, measure_index, string, fret, duration, voice_index, beat_index)
+            if staff_index:
+                args += (staff_index,)
+            if controller.add_note(*args):
                 return {"status": "success", 
                         "message": f"Added note: string {string}, fret {fret} to measure {measure_index}"}
             return {"status": "error", "message": "Failed to add note"}
@@ -261,20 +272,24 @@ def setup_mcp_tools(mcp: MCPServer, controller) -> None:
             return {"status": "error", "message": f"Error getting advanced metadata: {str(e)}"}
 
     @mcp.tool("add_chord")
-    def add_chord(ctx: Context, track_index: int, measure_index: int, beat_index: int, chord_data: dict) -> Dict[str, Any]:
+    def add_chord(ctx: Context, track_index: int, measure_index: int, beat_index: int, chord_data: dict,
+                  voice_index: int = 0, staff_index: int = 0) -> Dict[str, Any]:
         """Add a chord to a specific beat."""
         try:
-            if controller.add_chord(track_index, measure_index, beat_index, chord_data):
+            position = (voice_index, staff_index) if voice_index or staff_index else ()
+            if controller.add_chord(track_index, measure_index, beat_index, chord_data, *position):
                 return {"status": "success", "message": "Chord added successfully"}
             return {"status": "error", "message": "Failed to add chord"}
         except Exception as e:
             return {"status": "error", "message": f"Error adding chord: {str(e)}"}
 
     @mcp.tool("get_chord")
-    def get_chord(ctx: Context, track_index: int, measure_index: int, beat_index: int) -> Dict[str, Any]:
+    def get_chord(ctx: Context, track_index: int, measure_index: int, beat_index: int,
+                  voice_index: int = 0, staff_index: int = 0) -> Dict[str, Any]:
         """Get the chord from a specific beat."""
         try:
-            chord = controller.get_chord(track_index, measure_index, beat_index)
+            position = (voice_index, staff_index) if voice_index or staff_index else ()
+            chord = controller.get_chord(track_index, measure_index, beat_index, *position)
             return {"status": "success", "data": chord}
         except Exception as e:
             return {"status": "error", "message": f"Error getting chord: {str(e)}"}
