@@ -57,7 +57,7 @@ class FileOperationsController(GuitarProMixin):
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
         
         try:
@@ -75,7 +75,7 @@ class FileOperationsController(GuitarProMixin):
                     # If neither method works, raise an exception
                     raise ImportError("No MIDI export method available")
         except Exception as e:
-            print(f"Error exporting to MIDI: {e}")
+            logger.error(f"Error exporting to MIDI: {e}")
             return False
             
     def export_to_json(self, file_path: str) -> bool:
@@ -89,14 +89,14 @@ class FileOperationsController(GuitarProMixin):
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
             from utils.json_export import export_to_json
             return export_to_json(self.current_song, file_path)
         except Exception as e:
-            print(f"Error exporting to JSON: {e}")
+            logger.error(f"Error exporting to JSON: {e}")
             return False
     
     def import_from_json(self, file_path: str) -> bool:
@@ -119,5 +119,5 @@ class FileOperationsController(GuitarProMixin):
                 return True
             return False
         except Exception as e:
-            print(f"Error importing from JSON: {e}")
+            logger.error(f"Error importing from JSON: {e}")
             return False 

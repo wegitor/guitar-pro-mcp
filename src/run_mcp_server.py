@@ -23,13 +23,9 @@ def main():
     )
     logger = logging.getLogger(__name__)
     
-    print("Starting MCP server for Guitar Pro...")
-    
     try:
         # Create Guitar Pro controller
-        print("Initializing GuitarProController...")
         controller = GuitarProController()
-        print("GuitarProController initialized successfully.")
 
         # Create MCP server
         mcp = MCPServer("GuitarPro Control")
@@ -39,7 +35,7 @@ def main():
         
         # Run MCP server
         logger.info("Starting MCP server...")
-        mcp.run()
+        mcp.run(transport="stdio")
         
     except Exception as e:
         logger.error(f"Error running MCP server: {e}")

@@ -1,6 +1,8 @@
 from .base_controller import GuitarProMixin
-import guitarpro as gp
-from guitarpro.models import MeasureHeader, TimeSignature, KeySignature, Measure, Voice
+from guitarpro.models import (
+    Beat, BeatStatus, KeySignature, Measure, MeasureHeader, MixTableChange,
+    MixTableItem, TimeSignature,
+)
 
 class MeasureOperationsController(GuitarProMixin):
     """Controller for Guitar Pro measure operations."""
@@ -15,7 +17,8 @@ class MeasureOperationsController(GuitarProMixin):
         if self.current_song is None:
             self.create_new_song()
             
-        header = MeasureHeader()
+        previous = self.current_song.measureHeaders[-1]
+        header = MeasureHeader(number=previous.number + 1, start=previous.end)
         
         # Set up default time signature (4/4)
         time_sig = TimeSignature()
@@ -27,15 +30,11 @@ class MeasureOperationsController(GuitarProMixin):
         header.keySignature = KeySignature.CMajor
         
         # Add the header to the song
-        self.current_song.measureHeaders.append(header)
+        self.current_song.addMeasureHeader(header)
         
         # For each track, add a new measure with this header
         for track in self.current_song.tracks:
-            measure = Measure(track, header)
-            # Add a default voice
-            voice = Voice(measure)
-            measure.voices.append(voice)
-            track.measures.append(measure)
+            track.measures.append(Measure(track, header))
             
         return len(self.current_song.measureHeaders) - 1
         
@@ -51,7 +50,8 @@ class MeasureOperationsController(GuitarProMixin):
         Returns:
             bool: True if successful, False otherwise
         """
-        if self.current_song is None:
+        if (self.current_song is None or measure_index < 0 or not 1 <= numerator <= 127
+                or denominator not in (1, 2, 4, 8, 16, 32, 64)):
             return False
             
         # Ensure we have enough measure headers
@@ -63,6 +63,17 @@ class MeasureOperationsController(GuitarProMixin):
         # Set the time signature
         header.timeSignature.numerator = numerator
         header.timeSignature.denominator.value = denominator
+        headers = self.current_song.measureHeaders
+        for index in range(measure_index + 1, len(headers)):
+            following = headers[index]
+            start = headers[index - 1].end
+            shift = start - following.start
+            following.start = start
+            for track in self.current_song.tracks:
+                for voice in track.measures[index].voices:
+                    for beat in voice.beats:
+                        if beat.start is not None:
+                            beat.start += shift
         
         return True
         
@@ -77,7 +88,7 @@ class MeasureOperationsController(GuitarProMixin):
         Returns:
             bool: True if successful, False otherwise
         """
-        if self.current_song is None:
+        if self.current_song is None or measure_index < 0 or not -7 <= key <= 7:
             return False
             
         # Ensure we have enough measure headers
@@ -87,7 +98,7 @@ class MeasureOperationsController(GuitarProMixin):
         header = self.current_song.measureHeaders[measure_index]
         
         # Set the key signature
-        header.keySignature = gp.models.KeySignature(key)
+        header.keySignature = KeySignature((key, 0))
         
         return True
         
@@ -102,17 +113,25 @@ class MeasureOperationsController(GuitarProMixin):
         Returns:
             bool: True if successful, False otherwise
         """
-        if self.current_song is None:
+        if self.current_song is None or measure_index < 0 or tempo <= 0:
             return False
             
         # Ensure we have enough measure headers
         while measure_index >= len(self.current_song.measureHeaders):
             self.add_measure_header()
             
-        header = self.current_song.measureHeaders[measure_index]
-        
-        # Set the tempo
-        self.current_song.tempo = tempo
+        if measure_index == 0:
+            self.current_song.tempo = tempo
+            return True
+
+        measure = self.current_song.tracks[0].measures[measure_index]
+        voice = measure.voices[0]
+        if not voice.beats:
+            voice.beats.append(Beat(voice, start=measure.start, status=BeatStatus.rest))
+        beat = voice.beats[0]
+        if beat.effect.mixTableChange is None:
+            beat.effect.mixTableChange = MixTableChange()
+        beat.effect.mixTableChange.tempo = MixTableItem(value=tempo)
         
         return True
 
@@ -134,4 +153,4 @@ class MeasureOperationsController(GuitarProMixin):
             'repeat_end': measure.header.repeatEnd,
             'repeat_count': measure.header.repeatCount,
             'voice_count': len(measure.voices)
-        } 
+        }

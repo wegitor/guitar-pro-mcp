@@ -5,9 +5,13 @@ This module provides functions to convert Guitar Pro song objects to and from JS
 allowing for easier interchange with other systems.
 """
 
-import os
 import json
-from typing import Dict, List, Any, Optional
+import logging
+from typing import Dict, Any, Optional
+
+from guitarpro import models
+
+logger = logging.getLogger(__name__)
 
 def song_to_json(song) -> Dict[str, Any]:
     """
@@ -28,11 +32,11 @@ def song_to_json(song) -> Dict[str, Any]:
             "title": song.title,
             "artist": song.artist,
             "album": song.album,
-            "author": song.author,
+            "author": song.words,
             "copyright": song.copyright,
-            "transcriber": song.transcriber,
+            "transcriber": song.tab,
             "instructions": song.instructions,
-            "comments": song.comments,
+            "comments": song.notice,
             "tempo": song.tempo
         },
         "tracks": []
@@ -45,6 +49,8 @@ def song_to_json(song) -> Dict[str, Any]:
             "index": track_index,
             "is_percussion": track.isPercussionTrack,
             "channel": {
+                "channel": track.channel.channel,
+                "effectChannel": track.channel.effectChannel,
                 "instrument": track.channel.instrument,
                 "volume": track.channel.volume,
                 "balance": track.channel.balance,
@@ -83,7 +89,7 @@ def song_to_json(song) -> Dict[str, Any]:
                         "duration": {
                             "value": beat.duration.value,
                             "is_dotted": beat.duration.isDotted,
-                            "is_rest": beat.duration.isRest
+                            "is_rest": beat.status == models.BeatStatus.rest
                         },
                         "notes": []
                     }
@@ -93,8 +99,8 @@ def song_to_json(song) -> Dict[str, Any]:
                             "string": note.string,
                             "value": note.value,
                             "velocity": note.velocity,
-                            "is_tied": note.isTiedNote,
-                            "is_rest": note.type == gp.models.NoteType.rest,
+                            "is_tied": note.type == models.NoteType.tie,
+                            "is_rest": note.type == models.NoteType.rest,
                             "effect": {}
                         }
                         
@@ -104,11 +110,11 @@ def song_to_json(song) -> Dict[str, Any]:
                                 note_data["effect"]["bend"] = True
                             if note.effect.isHarmonic:
                                 note_data["effect"]["harmonic"] = True
-                            if note.effect.isGhostNote:
+                            if note.effect.ghostNote:
                                 note_data["effect"]["ghost"] = True
-                            if note.effect.isSlide:
+                            if note.effect.slides:
                                 note_data["effect"]["slide"] = True
-                            if note.effect.isVibrato:
+                            if note.effect.vibrato:
                                 note_data["effect"]["vibrato"] = True
                             # Add more effects as needed
                         
@@ -143,7 +149,7 @@ def export_to_json(song, file_path: str) -> bool:
         
         return True
     except Exception as e:
-        print(f"Error exporting to JSON: {e}")
+        logger.error(f"Error exporting to JSON: {e}")
         return False
 
 def json_to_song(json_data: Dict[str, Any], gp) -> Any:
@@ -166,104 +172,78 @@ def json_to_song(json_data: Dict[str, Any], gp) -> Any:
         song.title = metadata.get("title", "")
         song.artist = metadata.get("artist", "")
         song.album = metadata.get("album", "")
-        song.author = metadata.get("author", "")
+        song.words = metadata.get("author", "")
         song.copyright = metadata.get("copyright", "")
-        song.transcriber = metadata.get("transcriber", "")
+        song.tab = metadata.get("transcriber", "")
         song.instructions = metadata.get("instructions", "")
-        song.comments = metadata.get("comments", "")
+        song.notice = metadata.get("comments", [])
         song.tempo = metadata.get("tempo", 120)
         
-        # Process tracks
-        for track_data in json_data.get("tracks", []):
-            track = gp.models.Track()
-            track.name = track_data.get("name", "Track")
-            track.isPercussionTrack = track_data.get("is_percussion", False)
-            
-            # Set channel properties
-            channel_data = track_data.get("channel", {})
-            track.channel.instrument = channel_data.get("instrument", 0)
-            track.channel.volume = channel_data.get("volume", 100)
-            track.channel.balance = channel_data.get("balance", 0)
-            track.channel.chorus = channel_data.get("chorus", 0)
-            track.channel.reverb = channel_data.get("reverb", 0)
-            track.channel.phaser = channel_data.get("phaser", 0)
-            track.channel.tremolo = channel_data.get("tremolo", 0)
-            
-            # Add strings
-            for string_data in track_data.get("strings", []):
-                string = gp.models.GuitarString()
-                string.number = string_data.get("number", 1)
-                string.value = string_data.get("value", 64)
-                track.strings.append(string)
-            
-            # Add measures, voices, beats, and notes
-            for measure_data in track_data.get("measures", []):
-                measure = gp.models.Measure(track)
-                
-                # Set up the measure header if it's the first track
-                if len(song.tracks) == 0:
-                    header = gp.models.MeasureHeader()
-                    song.measureHeaders.append(header)
-                    measure.header = header
-                else:
-                    # Use existing header for additional tracks
-                    measure_index = measure_data.get("index", 0)
-                    if measure_index < len(song.measureHeaders):
-                        measure.header = song.measureHeaders[measure_index]
-                
-                for voice_data in measure_data.get("voices", []):
-                    voice = gp.models.Voice(measure)
-                    
-                    for beat_data in voice_data.get("beats", []):
-                        beat = gp.models.Beat(voice)
-                        
-                        # Set duration
-                        duration_data = beat_data.get("duration", {})
-                        duration = gp.models.Duration()
-                        duration.value = duration_data.get("value", 4)
-                        duration.isDotted = duration_data.get("is_dotted", False)
-                        duration.isRest = duration_data.get("is_rest", False)
-                        beat.duration = duration
-                        
-                        # Add notes
-                        for note_data in beat_data.get("notes", []):
-                            note = gp.models.Note(beat)
-                            note.string = note_data.get("string", 1)
-                            note.value = note_data.get("value", 0)
-                            note.velocity = note_data.get("velocity", 100)
-                            note.isTiedNote = note_data.get("is_tied", False)
-                            if note_data.get("is_rest", False):
-                                note.type = gp.models.NoteType.rest
-                            
-                            # Set note effects
-                            effect_data = note_data.get("effect", {})
-                            if effect_data:
-                                effect = gp.models.NoteEffect()
-                                if effect_data.get("bend", False):
-                                    effect.isBend = True
-                                if effect_data.get("harmonic", False):
-                                    effect.isHarmonic = True
-                                if effect_data.get("ghost", False):
-                                    effect.isGhostNote = True
-                                if effect_data.get("slide", False):
-                                    effect.isSlide = True
-                                if effect_data.get("vibrato", False):
-                                    effect.isVibrato = True
-                                note.effect = effect
-                            
-                            beat.notes.append(note)
-                        
-                        voice.beats.append(beat)
-                    
-                    measure.voices.append(voice)
-                
-                track.measures.append(measure)
-            
+        tracks = json_data.get("tracks", [])
+        measure_count = max((len(track.get("measures", [])) for track in tracks), default=0)
+        if measure_count:
+            song.measureHeaders.clear()
+            for index in range(measure_count):
+                start = song.measureHeaders[-1].end if index else gp.models.Duration.quarterTime
+                song.addMeasureHeader(gp.models.MeasureHeader(number=index + 1, start=start))
+        if tracks:
+            song.tracks.clear()
+        if isinstance(song.notice, str):
+            song.notice = song.notice.splitlines()
+
+        for number, track_data in enumerate(tracks, start=1):
+            track = gp.models.Track(
+                song, number=number, name=track_data.get("name", "Track"),
+                isPercussionTrack=track_data.get("is_percussion", False),
+            )
             song.tracks.append(track)
-        
+            channel = track_data.get("channel", {})
+            for key in ("channel", "effectChannel", "instrument", "volume", "balance",
+                        "chorus", "reverb", "phaser", "tremolo"):
+                if key in channel:
+                    setattr(track.channel, key, channel[key])
+            if "strings" in track_data:
+                track.strings = [
+                    gp.models.GuitarString(string.get("number", 1), string.get("value", 64))
+                    for string in track_data["strings"]
+                ]
+
+            for measure, measure_data in zip(track.measures, track_data.get("measures", [])):
+                for voice, voice_data in zip(measure.voices, measure_data.get("voices", [])):
+                    start = measure.start
+                    for beat_data in voice_data.get("beats", []):
+                        data = beat_data.get("duration", {})
+                        duration = gp.models.Duration(value=data.get("value", 4), isDotted=data.get("is_dotted", False))
+                        notes = beat_data.get("notes", [])
+                        status = gp.models.BeatStatus.normal if notes else gp.models.BeatStatus.empty
+                        if data.get("is_rest"):
+                            status = gp.models.BeatStatus.rest
+                        beat = gp.models.Beat(voice, duration=duration, start=start, status=status)
+                        voice.beats.append(beat)
+                        start += duration.time
+                        for note_data in notes:
+                            note_type = gp.models.NoteType.normal
+                            if note_data.get("is_tied"):
+                                note_type = gp.models.NoteType.tie
+                            elif note_data.get("is_rest"):
+                                note_type = gp.models.NoteType.rest
+
+                            effects = note_data.get("effect", {})
+                            effect = gp.models.NoteEffect(
+                                bend=gp.models.BendEffect() if effects.get("bend") else None,
+                                harmonic=gp.models.NaturalHarmonic() if effects.get("harmonic") else None,
+                                ghostNote=bool(effects.get("ghost")),
+                                slides=[gp.models.SlideType.shiftSlideTo] if effects.get("slide") else [],
+                                vibrato=bool(effects.get("vibrato")),
+                            )
+                            beat.notes.append(gp.models.Note(
+                                beat, string=note_data.get("string", 1), value=note_data.get("value", 0),
+                                velocity=note_data.get("velocity", 100), type=note_type, effect=effect,
+                            ))
+
         return song
     except Exception as e:
-        print(f"Error converting JSON to song: {e}")
+        logger.error(f"Error converting JSON to song: {e}")
         return None
 
 def import_from_json(file_path: str, gp) -> Optional[Any]:
@@ -283,5 +263,5 @@ def import_from_json(file_path: str, gp) -> Optional[Any]:
         
         return json_to_song(json_data, gp)
     except Exception as e:
-        print(f"Error importing from JSON: {e}")
+        logger.error(f"Error importing from JSON: {e}")
         return None

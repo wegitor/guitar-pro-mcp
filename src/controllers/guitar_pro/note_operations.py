@@ -1,5 +1,9 @@
+import logging
+
 from .base_controller import GuitarProMixin
-from guitarpro.models import Note, Beat, Voice, Duration
+from guitarpro.models import Note, Beat, Voice, Duration, BeatStatus, NoteType
+
+logger = logging.getLogger(__name__)
 
 class NoteOperationsController(GuitarProMixin):
     """Controller for Guitar Pro note operations."""
@@ -22,7 +26,7 @@ class NoteOperationsController(GuitarProMixin):
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
@@ -36,19 +40,23 @@ class NoteOperationsController(GuitarProMixin):
                 
             measure = track.measures[measure_index]
             
-            # Ensure we have enough voices
-            while len(measure.voices) <= voice_index:
-                measure.voices.append(Voice(measure))
+            if not 0 <= voice_index < len(measure.voices) or beat_index < 0:
+                return False
+            if string not in {guitar_string.number for guitar_string in track.strings}:
+                return False
+            if not 0 <= fret <= track.fretCount or duration not in (1, 2, 4, 8, 16, 32, 64):
+                return False
             
             voice = measure.voices[voice_index]
             
             # Create a new beat if needed
-            if beat_index >= len(voice.beats):
+            while beat_index >= len(voice.beats):
                 # Create a new beat with the specified duration
                 duration_obj = Duration()
                 duration_obj.value = duration
                 
-                new_beat = Beat(voice)
+                start = voice.beats[-1].start + voice.beats[-1].duration.time if voice.beats else measure.start
+                new_beat = Beat(voice, start=start, status=BeatStatus.rest)
                 new_beat.duration = duration_obj
                 
                 # Add the beat to the voice
@@ -60,6 +68,8 @@ class NoteOperationsController(GuitarProMixin):
             note = Note(beat)
             note.value = fret
             note.string = string
+            note.type = NoteType.normal
+            beat.status = BeatStatus.normal
             
             # Add the note to the beat
             beat.notes.append(note)
@@ -67,7 +77,7 @@ class NoteOperationsController(GuitarProMixin):
             return True
         
         except Exception as e:
-            print(f"Error adding note: {e}")
+            logger.error(f"Error adding note: {e}")
             return False
             
     def add_note_simple(self, track_index: int, measure_index: int, beat_index: int, 
@@ -179,7 +189,7 @@ class NoteOperationsController(GuitarProMixin):
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
         
         try:
@@ -242,5 +252,5 @@ class NoteOperationsController(GuitarProMixin):
             return True
         
         except Exception as e:
-            print(f"Error adding note with effects: {e}")
-            return False 
+            logger.error(f"Error adding note with effects: {e}")
+            return False

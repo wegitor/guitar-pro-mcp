@@ -1,6 +1,9 @@
+import logging
 import os
 import sys
 from typing import Dict, List, Optional, Union, Any
+
+logger = logging.getLogger(__name__)
 
 # Add PyGuitarPro to the system path
 script_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,8 +19,8 @@ if os.path.exists(guitar_pro_path) and guitar_pro_path not in sys.path:
 try:
     import guitarpro as gp
 except ImportError as e:
-    print(f"Error importing guitarpro module: {e}")
-    print(
+    logger.error(f"Error importing guitarpro module: {e}")
+    logger.error(
         "Install PyGuitarPro (pip install pyguitarpro) or place a checkout at "
         f"{guitar_pro_path}"
     )
