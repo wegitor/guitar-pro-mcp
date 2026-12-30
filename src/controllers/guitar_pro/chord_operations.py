@@ -1,5 +1,9 @@
+import logging
+
 from .base_controller import GuitarProMixin
 from guitarpro.models import Chord, Barre, PitchClass, ChordType, ChordExtension, ChordAlteration, Fingering
+
+logger = logging.getLogger(__name__)
 
 class ChordOperationsController(GuitarProMixin):
     """Controller for Guitar Pro chord operations."""
@@ -18,7 +22,7 @@ class ChordOperationsController(GuitarProMixin):
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
@@ -38,7 +42,7 @@ class ChordOperationsController(GuitarProMixin):
             beat = measure.voices[0].beats[beat_index]
             
             # Create a new chord
-            chord = Chord()
+            chord = Chord(len(track.strings), firstFret=0)
             
             # Set chord properties
             if "name" in chord_data:
@@ -65,17 +69,16 @@ class ChordOperationsController(GuitarProMixin):
                 chord.strings = chord_data["strings"]
             if "barres" in chord_data:
                 for barre_data in chord_data["barres"]:
-                    barre = Barre()
-                    barre.fret = barre_data["fret"]
-                    barre.startString = barre_data["startString"]
-                    barre.endString = barre_data["endString"]
-                    chord.barres.append(barre)
+                    chord.barres.append(Barre(
+                        barre_data["fret"], barre_data["startString"], barre_data["endString"]
+                    ))
             if "fingerings" in chord_data:
+                chord.fingerings = [Fingering(-2)] * len(track.strings)
                 for fingering_data in chord_data["fingerings"]:
-                    fingering = Fingering()
-                    fingering.finger = fingering_data["finger"]
-                    fingering.string = fingering_data["string"]
-                    chord.fingerings.append(fingering)
+                    string = fingering_data["string"]
+                    if not 1 <= string <= len(track.strings):
+                        return False
+                    chord.fingerings[string - 1] = Fingering(fingering_data["finger"])
             
             # Add the chord to the beat
             beat.effect.chord = chord
@@ -83,7 +86,7 @@ class ChordOperationsController(GuitarProMixin):
             return True
             
         except Exception as e:
-            print(f"Error adding chord: {e}")
+            logger.error(f"Error adding chord: {e}")
             return False
 
     def get_chord(self, track_index: int, measure_index: int, beat_index: int) -> dict:
@@ -134,10 +137,17 @@ class ChordOperationsController(GuitarProMixin):
                 "eleventh": chord.eleventh.name if chord.eleventh else None,
                 "firstFret": chord.firstFret,
                 "strings": chord.strings,
-                "barres": [{"fret": barre.fret, "startString": barre.startString, "endString": barre.endString} for barre in chord.barres],
-                "fingerings": [{"finger": fingering.finger, "string": fingering.string} for fingering in chord.fingerings]
+                "barres": [
+                    {"fret": barre.fret, "startString": barre.start, "endString": barre.end}
+                    for barre in chord.barres
+                ],
+                "fingerings": [
+                    {"finger": fingering.value, "string": string}
+                    for string, fingering in enumerate(chord.fingerings, start=1)
+                    if fingering.value != -2
+                ]
             }
             
         except Exception as e:
-            print(f"Error getting chord: {e}")
-            return {} 
+            logger.error(f"Error getting chord: {e}")
+            return {}

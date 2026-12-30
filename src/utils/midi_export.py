@@ -1,98 +1,89 @@
-"""
-MIDI export utility for Guitar Pro files.
+"""Export Guitar Pro notes and their timing as a Standard MIDI File."""
 
-This module provides a function to export Guitar Pro song objects to MIDI files.
-It acts as a wrapper around the PyGuitarPro library and adds MIDI export functionality.
-"""
+import logging
 
-import os
 import mido
-from typing import List, Dict, Any
+from guitarpro.models import BeatStatus, Duration, NoteType
+
+logger = logging.getLogger(__name__)
+
 
 def convert_to_midi(song, output_path: str) -> bool:
-    """
-    Convert a Guitar Pro song to a MIDI file.
-    
-    Args:
-        song: Guitar Pro song object
-        output_path (str): Path to save the MIDI file
-        
-    Returns:
-        bool: True if successful, False otherwise
-    """
+    """Write a MIDI file and report whether it was saved."""
     try:
-        # Create a new MIDI file
-        midi_file = mido.MidiFile()
-        
-        # Add a track for each Guitar Pro track
+        midi = mido.MidiFile()
+        origin = song.measureHeaders[0].start
+
+        def tick(start):
+            return round((start - origin) * midi.ticks_per_beat / Duration.quarterTime)
+
+        conductor = midi.add_track()
+        tempos = {0: song.tempo}
         for track in song.tracks:
-            # Skip drum tracks for simplicity
-            if track.isPercussionTrack:
-                continue
-                
-            # Create a MIDI track
-            midi_track = mido.MidiTrack()
-            midi_file.tracks.append(midi_track)
-            
-            # Add track name
-            midi_track.append(mido.MetaMessage('track_name', name=track.name))
-            
-            # Set instrument
-            program = track.channel.instrument
-            midi_track.append(mido.Message('program_change', program=program))
-            
-            # Current tick position
-            current_tick = 0
-            ticks_per_beat = 480  # Standard MIDI resolution
-            
-            # Process measures, voices, beats, and notes
+            midi_track = midi.add_track(track.name)
+            channel = 9 if track.isPercussionTrack else track.channel.channel % 16
+            midi_track.append(mido.MetaMessage("midi_port", port=track.channel.channel // 16))
+            if not track.isPercussionTrack:
+                midi_track.append(mido.Message("program_change", channel=channel, program=track.channel.instrument))
+
+            notes = []
+            previous_notes = {}
+            tuning = {string.number: string.value for string in track.strings}
             for measure in track.measures:
-                for voice in measure.voices:
+                for voice_index, voice in enumerate(measure.voices):
+                    offset = measure.start
                     for beat in voice.beats:
-                        # Skip empty beats
-                        if not beat.notes:
+                        start = beat.start if beat.start is not None else offset
+                        offset = start + beat.duration.time
+                        change = beat.effect.mixTableChange
+                        if change and change.tempo:
+                            tempos[tick(start)] = change.tempo.value
+                        if beat.status == BeatStatus.rest:
                             continue
-                            
-                        # Calculate duration in ticks
-                        duration_value = beat.duration.value
-                        tick_duration = int(4 * ticks_per_beat / duration_value)
-                        
-                        # Adjust for dotted notes
-                        if beat.duration.isDotted:
-                            tick_duration = int(tick_duration * 1.5)
-                        
-                        # Add note_on events for all notes in the beat
                         for note in beat.notes:
-                            # Get the actual pitch by adding fret value to the string tuning
-                            string_tuning = 0
-                            for string in track.strings:
-                                if string.number == note.string:
-                                    string_tuning = string.value
-                                    break
-                            
-                            # Calculate the MIDI note value
-                            pitch = string_tuning + note.value
-                            
-                            # Add note_on message
-                            velocity = 64 + note.velocity
-                            if velocity > 127:
-                                velocity = 127
-                                
-                            midi_track.append(mido.Message('note_on', 
-                                                          note=pitch, 
-                                                          velocity=velocity, 
-                                                          time=0 if len(midi_track) > 0 else 0))
-                            
-                            # Add note_off message after the duration
-                            midi_track.append(mido.Message('note_off', 
-                                                          note=pitch, 
-                                                          velocity=0, 
-                                                          time=tick_duration))
-        
-        # Save the MIDI file
-        midi_file.save(output_path)
+                            if note.type == NoteType.rest:
+                                continue
+                            key = (voice_index, note.string)
+                            end_tick = max(tick(start) + 1, tick(offset))
+                            previous = previous_notes.get(key)
+                            if note.type == NoteType.tie and previous:
+                                previous[1] = end_tick
+                                continue
+                            pitch = note.value if track.isPercussionTrack else tuning[note.string] + note.value
+                            span = [tick(start), end_tick, pitch, max(1, min(note.velocity, 127))]
+                            notes.append(span)
+                            previous_notes[key] = span
+
+            events = []
+            for start, end, pitch, velocity in notes:
+                events.append((start, 1, mido.Message("note_on", channel=channel, note=pitch, velocity=velocity)))
+                events.append((end, 0, mido.Message("note_off", channel=channel, note=pitch, velocity=0)))
+            append_events(midi_track, events)
+
+        events = [
+            (start, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo)))
+            for start, tempo in tempos.items()
+        ]
+        previous_signature = None
+        for header in song.measureHeaders:
+            signature = (header.timeSignature.numerator, header.timeSignature.denominator.value)
+            if signature != previous_signature:
+                events.append((tick(header.start), 1, mido.MetaMessage(
+                    "time_signature", numerator=signature[0], denominator=signature[1]
+                )))
+                previous_signature = signature
+
+        append_events(conductor, events)
+        midi.save(output_path)
         return True
-        
-    except Exception as e:
-        print(f"Error converting to MIDI: {e}")
+    except Exception as error:
+        logger.error("Error converting to MIDI: %s", error)
         return False
+
+
+def append_events(track, events):
+    """Convert absolute event positions to MIDI delta times."""
+    previous = 0
+    for start, _, message in sorted(events, key=lambda event: event[:2]):
+        track.append(message.copy(time=start - previous))
+        previous = start

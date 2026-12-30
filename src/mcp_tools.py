@@ -1,8 +1,7 @@
-from mcp import types
-from mcp.server.fastmcp import FastMCP, Context
-from typing import Optional, Dict, Any, List
+from mcp.server.mcpserver import MCPServer, Context
+from typing import Dict, Any
 
-def setup_mcp_tools(mcp: FastMCP, controller) -> None:
+def setup_mcp_tools(mcp: MCPServer, controller) -> None:
     """Setup MCP tools for Guitar Pro control."""
     
     @mcp.tool("load_guitar_pro")
@@ -101,8 +100,8 @@ def setup_mcp_tools(mcp: FastMCP, controller) -> None:
             return {"status": "error", "message": f"Error exporting to MIDI: {str(e)}"}
 
     @mcp.tool("set_song_properties")
-    def set_song_properties(ctx: Context, title: str = None, artist: str = None, 
-                           album: str = None, tempo: int = None) -> Dict[str, Any]:
+    def set_song_properties(ctx: Context, title: str | None = None, artist: str | None = None,
+                           album: str | None = None, tempo: int | None = None) -> Dict[str, Any]:
         """Set properties of the current song."""
         try:
             if controller.set_song_properties(title, artist, album, tempo):
@@ -112,9 +111,9 @@ def setup_mcp_tools(mcp: FastMCP, controller) -> None:
             return {"status": "error", "message": f"Error setting song properties: {str(e)}"}
 
     @mcp.tool("set_track_properties")
-    def set_track_properties(ctx: Context, track_index: int, name: str = None,
-                           instrument: int = None, volume: int = None,
-                           pan: int = None) -> Dict[str, Any]:
+    def set_track_properties(ctx: Context, track_index: int, name: str | None = None,
+                           instrument: int | None = None, volume: int | None = None,
+                           pan: int | None = None) -> Dict[str, Any]:
         """Set properties of a track."""
         try:
             if controller.set_track_properties(track_index, name, instrument, volume, pan):
@@ -283,7 +282,7 @@ def setup_mcp_tools(mcp: FastMCP, controller) -> None:
     @mcp.tool("add_repeat_group")
     def add_repeat_group(ctx: Context, start_measure: int, end_measure: int, 
                         repeat_type: str = "normal", repeat_count: int = 2, 
-                        endings: list = None) -> Dict[str, Any]:
+                        endings: list | None = None) -> Dict[str, Any]:
         """Add a repeat group to the song."""
         try:
             if controller.add_repeat_group(start_measure, end_measure, repeat_type, repeat_count, endings):
@@ -303,7 +302,7 @@ def setup_mcp_tools(mcp: FastMCP, controller) -> None:
 
     @mcp.tool("add_section")
     def add_section(ctx: Context, start_measure: int, end_measure: int, name: str,
-                   text: str = None, color: tuple = None) -> Dict[str, Any]:
+                   text: str | None = None, color: tuple | None = None) -> Dict[str, Any]:
         """Add a section to the song."""
         try:
             if controller.add_section(start_measure, end_measure, name, text, color):

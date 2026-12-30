@@ -16,7 +16,7 @@ A Message Control Protocol (MCP) server for manipulating Guitar Pro files. This 
 
 ## Requirements
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - PyGuitarPro library
 - MCP server framework
 - MIDI support (mido library)
