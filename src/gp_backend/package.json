@@ -1,0 +1,10 @@
+{
+  "name": "guitar-pro-mcp-gp-backend",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@coderline/alphatab": "1.10.0"
+  }
+}

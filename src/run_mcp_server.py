@@ -10,8 +10,7 @@ import sys
 script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, script_dir)  # Add script directory to path
 
-from mcp.server.fastmcp import FastMCP
-from mcp import StdioServerParameters
+from mcp.server.mcpserver import MCPServer
 
 from controllers import GuitarProController
 from mcp_tools import setup_mcp_tools
@@ -24,23 +23,19 @@ def main():
     )
     logger = logging.getLogger(__name__)
     
-    print("Starting MCP server for Guitar Pro...")
-    
     try:
         # Create Guitar Pro controller
-        print("Initializing GuitarProController...")
         controller = GuitarProController()
-        print("GuitarProController initialized successfully.")
 
         # Create MCP server
-        mcp = FastMCP("GuitarPro Control")
+        mcp = MCPServer("GuitarPro Control")
   
         # Setup MCP tools
         setup_mcp_tools(mcp, controller)
         
         # Run MCP server
         logger.info("Starting MCP server...")
-        mcp.run()
+        mcp.run(transport="stdio")
         
     except Exception as e:
         logger.error(f"Error running MCP server: {e}")

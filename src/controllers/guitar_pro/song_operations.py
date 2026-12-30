@@ -1,6 +1,7 @@
 from typing import Dict, Any
 from .base_controller import GuitarProMixin
-from guitarpro.models import Song, Track, RepeatGroup
+from attr import asdict, evolve
+from guitarpro.models import Color, DirectionSign, HeaderFooterElements, Marker, Padding, Point, Song
 from .track_operations import TrackOperationsController
 from .measure_operations import MeasureOperationsController
 from .note_operations import NoteOperationsController
@@ -35,43 +36,12 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
         Returns:
             bool: True if successful
         """
-        try:
-            # Print debug info
-            print(f"Creating new song: {title} by {artist}")
-            
-            # Create a new song instance
-            self.current_song = Song()
-            self.current_song.title = title
-            self.current_song.artist = artist
-            
-            # Print debug info
-            print("Song instance created successfully")
-            
-            # Add a default track with 6 strings (standard guitar)
-            print("Adding track...")
-            track_index = self.add_track("Guitar")
-            print(f"Track added at index {track_index}")
-            
-            # Add a default measure header and measure
-            # This is necessary for a valid Guitar Pro song
-            print("Adding measure header...")
-            measure_index = self.add_measure_header()
-            print(f"Measure header added at index {measure_index}")
-            
-            # Set default tempo (120 BPM)
-            self.current_song.tempo = 120
-            print("Tempo set to 120 BPM")
-            
-            # Verify the song structure
-            print(f"Song has {len(self.current_song.tracks)} tracks and {len(self.current_song.measureHeaders)} measure headers")
-            
-            return True
-        except Exception as e:
-            import traceback
-            print(f"Error creating new song: {e}")
-            traceback.print_exc()
-            return False
-            
+        song = Song(title=title, artist=artist)
+        song.tracks[0].name = "Guitar"
+        song.tracks[0].channel.instrument = 24
+        self.current_song = song
+        return True
+
     def set_song_properties(self, title: str = None, artist: str = None, 
                            album: str = None, tempo: int = None) -> bool:
         """
@@ -87,7 +57,7 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
@@ -105,7 +75,7 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
                 
             return True
         except Exception as e:
-            print(f"Error setting song properties: {e}")
+            logger.error(f"Error setting song properties: {e}")
             return False
             
     def get_song_statistics(self) -> Dict[str, Any]:
@@ -165,14 +135,17 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
-            self.current_song.lyrics = lyrics
+            lines = self.current_song.lyrics.lines
+            lines[0].lyrics = lyrics
+            for line in lines[1:]:
+                line.lyrics = ""
             return True
         except Exception as e:
-            print(f"Error setting lyrics: {e}")
+            logger.error(f"Error setting lyrics: {e}")
             return False
 
     def get_lyrics(self) -> str:
@@ -209,15 +182,22 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
-            for key, value in page_setup.items():
-                setattr(self.current_song.pageSetup, key, value)
+            updates = dict(page_setup)
+            for key, model in (("pageSize", Point), ("pageMargin", Padding)):
+                if key in updates and isinstance(updates[key], dict):
+                    updates[key] = model(**updates[key])
+            if "headerAndFooter" in updates:
+                flags = updates["headerAndFooter"]
+                if type(flags) is not int or flags & ~int(HeaderFooterElements.all):
+                    return False
+            self.current_song.pageSetup = evolve(self.current_song.pageSetup, **updates)
             return True
         except Exception as e:
-            print(f"Error setting page setup: {e}")
+            logger.error(f"Error setting page setup: {e}")
             return False
 
     def get_page_setup(self) -> dict:
@@ -229,21 +209,9 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
         """
         if self.current_song is None:
             return {}
-        return {
-            "pageSize": self.current_song.pageSetup.pageSize,
-            "pageMargin": self.current_song.pageSetup.pageMargin,
-            "scoreSizeProportion": self.current_song.pageSetup.scoreSizeProportion,
-            "headerAndFooter": self.current_song.pageSetup.headerAndFooter,
-            "title": self.current_song.pageSetup.title,
-            "subtitle": self.current_song.pageSetup.subtitle,
-            "artist": self.current_song.pageSetup.artist,
-            "album": self.current_song.pageSetup.album,
-            "words": self.current_song.pageSetup.words,
-            "music": self.current_song.pageSetup.music,
-            "wordsAndMusic": self.current_song.pageSetup.wordsAndMusic,
-            "copyright": self.current_song.pageSetup.copyright,
-            "pageNumber": self.current_song.pageSetup.pageNumber
-        }
+        setup = asdict(self.current_song.pageSetup)
+        setup["headerAndFooter"] = int(setup["headerAndFooter"])
+        return setup
 
     def set_advanced_metadata(self, metadata: dict) -> bool:
         """
@@ -256,7 +224,7 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
@@ -264,7 +232,7 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
                 setattr(self.current_song, key, value)
             return True
         except Exception as e:
-            print(f"Error setting advanced metadata: {e}")
+            logger.error(f"Error setting advanced metadata: {e}")
             return False
 
     def get_advanced_metadata(self) -> dict:
@@ -301,80 +269,47 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
-        try:
-            # Create a new repeat group
-            repeat_group = RepeatGroup()
-            
-            # Add the repeat group to the song
-            self.current_song.repeatGroups.append(repeat_group)
-            
-            # Update measure headers
-            for i in range(start_measure, end_measure + 1):
-                if i < len(self.current_song.measureHeaders):
-                    header = self.current_song.measureHeaders[i]
-                    header.repeatGroup = repeat_group
-                    
-                    # Set repeat open for first measure
-                    if i == start_measure:
-                        header.isRepeatOpen = True
-                        header.repeatClose = repeat_count
-                    
-                    # Set repeat close for last measure
-                    if i == end_measure:
-                        header.repeatClose = repeat_count
-                    
-                    # Set repeat alternatives if specified
-                    if endings and i == end_measure:
-                        header.repeatAlternative = max(endings)
-            
-            return True
-            
-        except Exception as e:
-            print(f"Error adding repeat group: {e}")
+        headers = self.current_song.measureHeaders
+        if not 0 <= start_measure <= end_measure < len(headers) or not 1 <= repeat_count <= 126:
             return False
+        if repeat_type not in ("normal", "alternate", "repeat_1st", "repeat_2nd"):
+            return False
+        if endings is None:
+            endings = {"repeat_1st": [1], "repeat_2nd": [2]}.get(repeat_type, [])
+        if any(type(ending) is not int or not 1 <= ending <= 8 for ending in endings):
+            return False
+        headers[start_measure].isRepeatOpen = True
+        headers[end_measure].repeatClose = repeat_count
+        headers[end_measure].repeatAlternative = sum(1 << (ending - 1) for ending in set(endings))
+        return True
 
     def get_repeat_groups(self) -> list:
-        """
-        Get all repeat groups in the song.
-        
-        Returns:
-            list: List of repeat groups with their properties
-        """
+        """Read repeat ranges from the measure flags used by Guitar Pro."""
         if self.current_song is None:
             return []
-            
-        try:
-            repeat_groups = []
-            for group in self.current_song.repeatGroups:
-                # Find the measures that belong to this repeat group
-                measures = []
-                for i, header in enumerate(self.current_song.measureHeaders):
-                    if header.repeatGroup == group:
-                        measures.append(i)
-                
-                # Get repeat count from the first measure with repeat close
-                repeat_count = 0
-                for header in group.measureHeaders:
-                    if header.repeatClose > 0:
-                        repeat_count = header.repeatClose
-                        break
-                
-                repeat_groups.append({
-                    "type": "normal",  # PyGuitarPro doesn't have different repeat types
-                    "repeat_count": repeat_count,
-                    "endings": [header.repeatAlternative for header in group.measureHeaders if header.repeatAlternative > 0],
-                    "measures": measures,
-                    "is_closed": group.isClosed
+
+        groups = []
+        start = 0
+        alternatives = 0
+        for index, header in enumerate(self.current_song.measureHeaders):
+            if header.isRepeatOpen:
+                start = index
+                alternatives = 0
+            alternatives |= header.repeatAlternative
+            if header.repeatClose > 0:
+                groups.append({
+                    "type": "alternate" if alternatives else "normal",
+                    "repeat_count": header.repeatClose,
+                    "endings": [ending for ending in range(1, 9) if alternatives & (1 << (ending - 1))],
+                    "measures": list(range(start, index + 1)),
+                    "is_closed": True,
                 })
-            
-            return repeat_groups
-            
-        except Exception as e:
-            print(f"Error getting repeat groups: {e}")
-            return []
+                start = index + 1
+                alternatives = 0
+        return groups
 
     def add_section(self, start_measure: int, end_measure: int, name: str, 
                    text: str = None, color: tuple = None) -> bool:
@@ -392,88 +327,57 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
-        try:
-            # Add section text to the first measure
-            if start_measure < len(self.current_song.measureHeaders):
-                header = self.current_song.measureHeaders[start_measure]
-                header.text = name
-                if text:
-                    header.text += f"\n{text}"
-                if color:
-                    header.color = color
-            
-            return True
-            
-        except Exception as e:
-            print(f"Error adding section: {e}")
+        headers = self.current_song.measureHeaders
+        if not 0 <= start_measure <= end_measure < len(headers):
+            return False
+        if color is not None and (len(color) != 3 or any(
+            type(channel) is not int or not 0 <= channel <= 255 for channel in color
+        )):
             return False
 
+        title = f"{name}\n{text}" if text else name
+        header = headers[start_measure]
+        header.marker = Marker(title) if color is None else Marker(title, Color(*color))
+        header.section_end = end_measure
+        return True
+
     def get_sections(self) -> list:
-        """
-        Get all sections in the song.
-        
-        Returns:
-            list: List of sections with their properties
-        """
+        """Read sections marked by Guitar Pro measure markers or beat text."""
         if self.current_song is None:
             return []
-            
-        try:
-            sections = []
-            current_section = None
-            
-            for i, header in enumerate(self.current_song.measureHeaders):
-                # Check for section markers in the measure
-                section_text = None
-                
-                # Look for text in the measure
-                for track in self.current_song.tracks:
-                    if i < len(track.measures):
-                        measure = track.measures[i]
-                        for voice in measure.voices:
-                            for beat in voice.beats:
-                                if beat.text:
-                                    text = beat.text.lower()
-                                    if any(marker in text for marker in ['intro', 'verse', 'chorus', 'bridge', 'solo', 'outro', 'coda']):
-                                        section_text = beat.text
-                                        break
-                            if section_text:
-                                break
-                        if section_text:
-                            break
-                
-                # Check for markers in the measure header
-                if not section_text and header.marker:
-                    text = header.marker.title.lower()
-                    if any(marker in text for marker in ['intro', 'verse', 'chorus', 'bridge', 'solo', 'outro', 'coda']):
-                        section_text = header.marker.title
-                
-                if section_text:
-                    # Start a new section
-                    if current_section is None or current_section["end_measure"] < i - 1:
-                        if current_section is not None:
-                            sections.append(current_section)
-                        current_section = {
-                            "name": section_text,
-                            "start_measure": i,
-                            "end_measure": i
-                        }
-                    else:
-                        # Extend current section
-                        current_section["end_measure"] = i
-            
-            # Add the last section if exists
-            if current_section is not None:
-                sections.append(current_section)
-            
-            return sections
-            
-        except Exception as e:
-            logger.error(f"Error getting sections: {e}")
-            return []
+
+        headers = self.current_song.measureHeaders
+        sections = []
+        for index, header in enumerate(headers):
+            title = header.marker.title if header.marker else None
+            if title is None:
+                title = next((
+                    beat.text
+                    for track in self.current_song.tracks
+                    if index < len(track.measures)
+                    for voice in track.measures[index].voices
+                    for beat in voice.beats
+                    if beat.text and any(word in beat.text.lower() for word in (
+                        "intro", "verse", "chorus", "bridge", "solo", "outro", "coda"
+                    ))
+                ), None)
+            if title is not None:
+                sections.append((index, *title.split("\n", 1)))
+
+        result = []
+        for position, (start, name, *text) in enumerate(sections):
+            next_start = sections[position + 1][0] if position + 1 < len(sections) else len(headers)
+            end = getattr(headers[start], "section_end", next_start - 1)
+            section = {"name": name, "start_measure": start, "end_measure": end}
+            if text:
+                section["text"] = text[0]
+            if headers[start].marker:
+                section["color"] = list(asdict(headers[start].marker.color).values())
+            result.append(section)
+        return result
 
     def add_coda(self, measure_index: int) -> bool:
         """
@@ -486,18 +390,21 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
-            if measure_index < len(self.current_song.measureHeaders):
+            if 0 <= measure_index < len(self.current_song.measureHeaders):
                 header = self.current_song.measureHeaders[measure_index]
-                header.isCoda = True
+                for other_header in self.current_song.measureHeaders:
+                    if other_header.direction and other_header.direction.name == "Coda":
+                        other_header.direction = None
+                header.direction = DirectionSign("Coda")
                 return True
             return False
             
         except Exception as e:
-            print(f"Error adding coda: {e}")
+            logger.error(f"Error adding coda: {e}")
             return False
 
     def add_double_bar(self, measure_index: int) -> bool:
@@ -511,18 +418,18 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
             bool: True if successful, False otherwise
         """
         if self.current_song is None:
-            print("No song loaded")
+            logger.warning("No song loaded")
             return False
             
         try:
-            if measure_index < len(self.current_song.measureHeaders):
+            if 0 <= measure_index < len(self.current_song.measureHeaders):
                 header = self.current_song.measureHeaders[measure_index]
-                header.isDoubleBar = True
+                header.hasDoubleBar = True
                 return True
             return False
             
         except Exception as e:
-            print(f"Error adding double bar: {e}")
+            logger.error(f"Error adding double bar: {e}")
             return False
 
     def get_song_structure(self) -> dict:
@@ -542,45 +449,24 @@ class SongOperationsController(TrackOperationsController, MeasureOperationsContr
                 "markers": []
             }
             
-            # Add markers from measures
+            for index, header in enumerate(self.current_song.measureHeaders):
+                if header.marker:
+                    structure["markers"].append({"type": "marker", "text": header.marker.title, "measure": index})
+                if header.hasDoubleBar:
+                    structure["markers"].append({"type": "double_bar", "measure": index})
+                if header.direction:
+                    structure["markers"].append({"type": "direction", "text": header.direction.name, "measure": index})
             for track in self.current_song.tracks:
-                for measure_index, measure in enumerate(track.measures):
-                    # Check measure header marker
-                    if measure.header.marker:
-                        structure["markers"].append({
-                            "type": "marker",
-                            "text": measure.header.marker.title,
-                            "measure": measure_index
-                        })
-                    
-                    # Check for double bar
-                    if measure.header.hasDoubleBar:
-                        structure["markers"].append({
-                            "type": "double_bar",
-                            "measure": measure_index
-                        })
-                    
-                    # Check for text in beats
+                for index, measure in enumerate(track.measures):
                     for voice in measure.voices:
                         for beat_index, beat in enumerate(voice.beats):
                             if beat.text:
                                 structure["markers"].append({
-                                    "type": "text",
-                                    "text": beat.text,
-                                    "measure": measure_index,
-                                    "beat": beat_index
+                                    "type": "text", "text": beat.text, "measure": index, "beat": beat_index
                                 })
-                            
-                            # Check for direction signs
-                            if beat.voice.measure.header.direction:
-                                structure["markers"].append({
-                                    "type": "direction",
-                                    "text": beat.voice.measure.header.direction.name,
-                                    "measure": measure_index
-                                })
-            
+
             return structure
             
         except Exception as e:
             logger.error(f"Error getting song structure: {e}")
-            return {} 
+            return {}
